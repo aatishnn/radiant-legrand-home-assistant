@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Reference clone of the Homebridge plugin (not part of this project)
+repo/
+node_modules/
+
+# Editor / OS / tooling
+.DS_Store
+.claude/
+*.log
