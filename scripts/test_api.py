@@ -13,17 +13,34 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import os
 import sys
+import types
 
-# Allow importing the integration package without installing it.
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "custom_components")
+import aiohttp
+
+# Load api.py (and its const dependency) WITHOUT executing the package
+# __init__.py, which imports Home Assistant. We build a synthetic package so
+# api.py's relative imports (`from .const import ...`) resolve, but only the
+# HA-free modules are loaded — keeping this script runnable with just aiohttp.
+_PKG = "legrand_radiant"
+_BASE = os.path.join(
+    os.path.dirname(__file__), "..", "custom_components", "legrand_radiant"
 )
+_pkg = types.ModuleType(_PKG)
+_pkg.__path__ = [_BASE]
+sys.modules[_PKG] = _pkg
+for _name in ("const", "api"):
+    _spec = importlib.util.spec_from_file_location(
+        f"{_PKG}.{_name}", os.path.join(_BASE, f"{_name}.py")
+    )
+    _mod = importlib.util.module_from_spec(_spec)
+    sys.modules[f"{_PKG}.{_name}"] = _mod
+    _spec.loader.exec_module(_mod)
 
-import aiohttp  # noqa: E402
-
-from legrand_radiant.api import LegrandAuth, LegrandCloudApi  # noqa: E402
+LegrandAuth = sys.modules[f"{_PKG}.api"].LegrandAuth
+LegrandCloudApi = sys.modules[f"{_PKG}.api"].LegrandCloudApi
 
 
 async def main() -> int:

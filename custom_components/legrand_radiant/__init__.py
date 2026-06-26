@@ -15,7 +15,7 @@ from .coordinator import LegrandCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SWITCH, Platform.LIGHT]
+PLATFORMS = [Platform.SWITCH]
 
 LegrandConfigEntry = ConfigEntry[LegrandCoordinator]
 
@@ -30,7 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LegrandConfigEntry) -> b
     session = async_get_clientsession(hass)
     api = LegrandCloudApi(auth, session)
 
-    coordinator = LegrandCoordinator(hass, api)
+    coordinator = LegrandCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
 
     # Persist a rotated refresh token so restarts skip the full B2C login.
@@ -42,7 +42,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: LegrandConfigEntry) -> b
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_reload_on_options))
     return True
+
+
+async def _async_reload_on_options(
+    hass: HomeAssistant, entry: LegrandConfigEntry
+) -> None:
+    """Reload the entry when its options (e.g. scan interval) change."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: LegrandConfigEntry) -> bool:

@@ -9,10 +9,14 @@ CONF_EMAIL = "email"
 CONF_PASSWORD = "password"
 CONF_REFRESH_TOKEN = "refresh_token"
 
+# Options keys
+CONF_SCAN_INTERVAL = "scan_interval"
+
 # Polling
 DEFAULT_SCAN_INTERVAL = 30  # seconds
+MIN_SCAN_INTERVAL = 10  # seconds
 
-PLATFORMS = ["switch", "light"]
+PLATFORMS = ["switch"]
 
 # --- Azure AD B2C OAuth configuration (reverse-engineered from the iOS app) ---
 # Ported verbatim from homebridge-legrand-radiant (src/legrandAuth.ts).
@@ -57,4 +61,3 @@ API_USER_AGENT = (
 
 # Device types reported by the API
 DEVICE_TYPE_SWITCH = "wifiSwitch"
-DEVICE_TYPE_DIMMER = "wifiDimmer"

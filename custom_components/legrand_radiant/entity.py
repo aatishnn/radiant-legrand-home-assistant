@@ -35,6 +35,19 @@ class LegrandEntity(CoordinatorEntity[LegrandCoordinator]):
         """Current coordinator state for this device."""
         return self.coordinator.data.get(self._device_id, {})
 
+    def _set_optimistic(self, **changes: Any) -> None:
+        """Reflect a just-sent command in coordinator state immediately.
+
+        Avoids waiting on the next getState poll so the UI feels instant; the
+        following async_request_refresh confirms the real state shortly after.
+        """
+        if not self.coordinator.data:
+            return
+        device = self.coordinator.data.setdefault(self._device_id, {})
+        device.update(changes)
+        device["reachable"] = True
+        self.coordinator.async_update_listeners()
+
     @property
     def available(self) -> bool:
         """Entity is available only when the device is reachable."""

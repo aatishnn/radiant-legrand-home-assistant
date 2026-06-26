@@ -6,12 +6,13 @@ import logging
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import CannotConnect, DeviceUnavailable, InvalidAuth, LegrandCloudApi
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,12 +25,16 @@ class LegrandCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     marked unreachable rather than failing the whole update.
     """
 
-    def __init__(self, hass: HomeAssistant, api: LegrandCloudApi) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, api: LegrandCloudApi
+    ) -> None:
+        interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
+            config_entry=entry,
+            update_interval=timedelta(seconds=interval),
         )
         self.api = api
         # Static per-device metadata from discovery: id -> module dict.

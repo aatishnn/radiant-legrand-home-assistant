@@ -1,7 +1,7 @@
 # Home Assistant — Legrand Radiant
 
 A custom [Home Assistant](https://www.home-assistant.io/) integration for **Legrand Radiant
-WiFi smart switches and dimmers** via the Legrand cloud API (the same API the Legrand
+WiFi smart switches** via the Legrand cloud API (the same API the Legrand
 Smart Lights / Ambient mobile app uses).
 
 This is a Python port of the
@@ -13,7 +13,6 @@ plugin, adapted to Home Assistant.
 ## Features
 
 - 🔌 `wifiSwitch` devices → Home Assistant **switch** entities
-- 💡 `wifiDimmer` devices → Home Assistant **light** entities (with brightness)
 - 🔐 OAuth2 (Azure AD B2C, PKCE) login with email/password; refresh token persisted across restarts
 - 🔄 Automatic device discovery
 - 📡 Real-time state via the cloud `getState` command (polled every 30s)
@@ -21,7 +20,7 @@ plugin, adapted to Home Assistant.
 
 ## Requirements
 
-- Home Assistant 2024.6.0 or newer
+- Home Assistant 2024.8.0 or newer
 - A Legrand Smart Lights account **without 2FA** (2FA is not supported)
 
 ## Installation
@@ -45,10 +44,13 @@ directory and restart.
 
 Devices are discovered automatically and grouped under your home ("plant").
 
+To change how often state is polled, open the integration's **Configure** dialog and set the
+**polling interval** (seconds, minimum 10; default 30).
+
 ## How it works
 
 ```
-HomeKit-free: Home Assistant → Legrand Cloud API → Your WiFi switch
+Home Assistant → Legrand Cloud API → Your WiFi switch
 ```
 
 1. **Auth** — Azure AD B2C OAuth2 + PKCE, impersonating the iOS app to obtain a bearer token.

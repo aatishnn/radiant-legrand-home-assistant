@@ -7,9 +7,11 @@ Legrand "developer" cloud API used by the Smart Lights / Ambient iOS app.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import logging
+import random
 import re
 import secrets
 import time
@@ -40,6 +42,11 @@ _LOGGER = logging.getLogger(__name__)
 _CSRF_INPUT_RE = re.compile(r'name="csrf_token"[^>]*value="([^"]+)"')
 _TX_RE = re.compile(r"StateProperties=([^\"&]+)")
 _CODE_RE = re.compile(r"code=([^&\"'\s]+)")
+
+# Request retry policy for transient failures (network, 429, 5xx).
+MAX_RETRIES = 2  # i.e. up to 3 total attempts
+BACKOFF_BASE = 0.5
+BACKOFF_CAP = 8.0
 
 
 class LegrandError(Exception):
@@ -301,6 +308,15 @@ class LegrandAuth:
         except ValueError as err:
             raise InvalidAuth("Invalid token response") from err
 
+    def invalidate(self) -> None:
+        """Discard the cached access token, forcing a refresh/re-auth next time.
+
+        Keeps the refresh token, so the next ``async_get_access_token`` tries a
+        refresh first and only falls back to the full B2C login if that fails.
+        """
+        self._access_token = None
+        self._token_expiry = 0.0
+
     def _store_tokens(self, tokens: dict[str, Any]) -> None:
         self._access_token = tokens["access_token"]
         if tokens.get("refresh_token"):
@@ -318,34 +334,72 @@ class LegrandCloudApi:
     async def _request(
         self, method: str, url: str, json_body: dict[str, Any] | None = None
     ) -> Any:
-        token = await self._auth.async_get_access_token()
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "*/*",
-            "User-Agent": API_USER_AGENT,
-            "Ocp-Apim-Subscription-Key": SUBSCRIPTION_KEY,
-            "Authorization": f"Bearer {token}",
-            "Accept-Language": "en-US;q=1.0",
-        }
-        try:
-            async with self._session.request(
-                method, url, json=json_body, headers=headers
-            ) as resp:
-                text = await resp.text()
-                if resp.status == 404:
-                    # e.g. 404103: "The device is disconnected or disabled".
-                    raise DeviceUnavailable(f"HTTP 404: {text}")
-                if resp.status in (401, 403):
-                    raise InvalidAuth(f"HTTP {resp.status}: {text}")
-                if resp.status < 200 or resp.status >= 300:
-                    raise CannotConnect(f"HTTP {resp.status}: {text}")
-                if not text:
-                    return {}
-                import json
+        transient = 0  # network / 429 / 5xx attempts consumed
+        auth_retried = False  # whether we've already forced a re-auth
 
-                return json.loads(text)
-        except aiohttp.ClientError as err:
-            raise CannotConnect(f"Request failed: {err}") from err
+        while True:
+            token = await self._auth.async_get_access_token()
+            headers = {
+                "Content-Type": "application/json",
+                "Accept": "*/*",
+                "User-Agent": API_USER_AGENT,
+                "Ocp-Apim-Subscription-Key": SUBSCRIPTION_KEY,
+                "Authorization": f"Bearer {token}",
+                "Accept-Language": "en-US;q=1.0",
+            }
+
+            try:
+                async with self._session.request(
+                    method, url, json=json_body, headers=headers
+                ) as resp:
+                    status = resp.status
+                    retry_after = resp.headers.get("Retry-After")
+                    text = await resp.text()
+            except aiohttp.ClientError as err:
+                transient += 1
+                if transient > MAX_RETRIES:
+                    raise CannotConnect(f"Request failed: {err}") from err
+                await self._backoff(transient)
+                continue
+
+            if status == 404:
+                # e.g. 404103: "The device is disconnected or disabled".
+                raise DeviceUnavailable(f"HTTP 404: {text}")
+
+            if status in (401, 403):
+                # A token rejected mid-life: re-authenticate once and retry
+                # before surfacing this as a reauth-triggering failure.
+                if not auth_retried:
+                    auth_retried = True
+                    self._auth.invalidate()
+                    continue
+                raise InvalidAuth(f"HTTP {status}: {text}")
+
+            if status == 429 or status >= 500:
+                transient += 1
+                if transient > MAX_RETRIES:
+                    raise CannotConnect(f"HTTP {status} after retries: {text}")
+                await self._backoff(transient, retry_after)
+                continue
+
+            if status < 200 or status >= 300:
+                raise CannotConnect(f"HTTP {status}: {text}")
+
+            if not text:
+                return {}
+            import json
+
+            return json.loads(text)
+
+    @staticmethod
+    async def _backoff(attempt: int, retry_after: str | None = None) -> None:
+        """Sleep before a retry: honor Retry-After, else exponential + jitter."""
+        if retry_after and retry_after.isdigit():
+            delay = float(retry_after)
+        else:
+            delay = min(BACKOFF_CAP, BACKOFF_BASE * 2 ** (attempt - 1))
+            delay += random.uniform(0, 0.3)
+        await asyncio.sleep(delay)
 
     async def async_get_plants(self) -> list[dict[str, Any]]:
         """List the user's homes (plants)."""

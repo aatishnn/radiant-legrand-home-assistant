@@ -36,8 +36,10 @@ class LegrandSwitch(LegrandEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.coordinator.api.async_set_state(self._device_id, True)
+        self._set_optimistic(on=True)
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.api.async_set_state(self._device_id, False)
+        self._set_optimistic(on=False)
         await self.coordinator.async_request_refresh()
